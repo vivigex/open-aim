@@ -187,6 +187,16 @@
     return { ms: Math.round(ms), accuracy: Math.round(100 * hits / shots), score: hits / shots / Math.max(ms, 1) };
   }
 
+  const thresholds = { tracking: [0.4, 0.6, 0.8], switching: [0.001, 0.002, 0.003] };
+  function trackingCredit(duration, dx, dy) {
+    if (duration > 500) return null;
+    return Math.hypot(dx, dy) <= 15 ? duration : 0;
+  }
+
+  function skillRank(mode, score) {
+    return ["Practice", "Bronze", "Silver", "Gold"][thresholds[mode].filter(t => score >= t).length];
+  }
+
   function compareSensitivity(body, field, updateResults) {
     const base = Number(field.value);
     const values = comparisonValues(base);
@@ -197,6 +207,8 @@
     const dialog = document.createElement("dialog");
     dialog.className = "es-compare";
     dialog.innerHTML = `<h3>Sensitivity comparison</h3>
+      <label>Discipline <select><option value="switching">Target switching</option><option value="tracking">Tracking</option></select></label>
+      <small></small>
       <p role="status"></p><canvas width="560" height="300" aria-label="Mouse aiming exercise"></canvas>
       <div class="es-results"></div>
       <button type="button" class="es-tool-primary">Start round</button>
@@ -210,11 +222,35 @@
     const targets = [[130,90],[415,180],[240,240],[355,55],[85,190],[445,95],[180,155],[375,220]];
     let rounds = [];
     let x, y, hits, shots, began;
+    const mode = dialog.querySelector("select");
+    const tracking = () => mode.value === "tracking";
+    let frame, last, onTarget, target;
+    function showRecord(score) {
+      const key = "openvaim-practice-v1-" + mode.value;
+      let best = 0;
+      let saved = true;
+      try {
+        best = Number(localStorage.getItem(key)) || 0;
+        if (score > best) localStorage.setItem(key, String(score));
+      } catch { saved = false; }
+      best = Math.max(best, score || 0);
+      const format = n => tracking() ? (n * 100).toFixed(1) + "%" : (n * 1000).toFixed(2);
+      const limits = thresholds[mode.value].map(format).join(" / ");
+      const metric = tracking() ? "time on target" : "targets/s × accuracy";
+      const record = best ? skillRank(mode.value, best) + " · " + format(best) : "—";
+      dialog.querySelector("small").textContent =
+        `${saved ? "Local best" : "Unsaved"}: ${record} · Bronze / Silver / Gold: ${limits} (${metric})`;
+    }
+    mode.onchange = ready;
     function ready() {
+      cancelAnimationFrame(frame);
+      mode.disabled = rounds.length > 0;
+      showRecord();
       began = null;
       canvas.hidden = true;
       start.disabled = false;
-      note.textContent = `Round ${rounds.length + 1}/3 · Click 8 targets. Esc releases the mouse. Relative mouse preview only, not a game calibration.`;
+      const task = tracking() ? "Follow the target for 10 seconds without clicking" : "Click 8 targets";
+      note.textContent = `Round ${rounds.length + 1}/3 · ${task}. Esc releases the mouse. Relative mouse preview only, not a game calibration.`;
       start.focus();
     }
     function draw() {
@@ -222,7 +258,7 @@
       ctx.fillRect(0, 0, 560, 300);
       ctx.fillStyle = "#ff5260";
       ctx.beginPath();
-      ctx.arc(...targets[hits], 15, 0, Math.PI * 2);
+      ctx.arc(...(tracking() ? target : targets[hits]), 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "white";
       ctx.fillRect(x - 9, y - 1, 18, 2);
@@ -230,11 +266,13 @@
     }
     function finish() {
       const best = rounds.reduce((a,b) => a.score >= b.score ? a : b);
-      note.textContent = "Best accuracy per second highlighted. Choose a value to preview, then use the trainer button to save.";
+      showRecord(best.score);
+      note.textContent = "Choose a result to preview it. Use the trainer button to save your sensitivity.";
       for (const row of rounds) {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = `${row.value} · ${row.accuracy}% · ${row.ms} ms/target${row === best ? " · Best" : ""}`;
+        const detail = tracking() ? `${(row.score * 100).toFixed(1)}% on target` : `${row.accuracy}% · ${row.ms} ms/target`;
+        button.textContent = `${row.value} · ${detail} · ${skillRank(mode.value, row.score)}${row === best ? " · Best" : ""}`;
         button.onclick = () => {
           field.value = row.value;
           updateResults();
@@ -247,16 +285,41 @@
       start.disabled = false;
       results.firstChild.focus();
     }
+    function track(now) {
+      if (began == null || document.pointerLockElement !== canvas) return;
+      const elapsed = Math.max(last, Math.min(10000, now - began));
+      const credit = trackingCredit(elapsed - last, target[0] - x, target[1] - y);
+      if (credit === null) {
+        document.exitPointerLock();
+        ready();
+        note.textContent = "Round interrupted by a long pause. Restart this round.";
+        return;
+      }
+      onTarget += credit;
+      last = elapsed;
+      if (elapsed >= 10000) return completeRound({ score: onTarget / 10000 });
+      target = [280 + 195 * Math.sin(elapsed / 780), 150 + 90 * Math.sin(elapsed / 490)];
+      note.textContent = `Round ${rounds.length + 1}/3 · ${Math.ceil((10000 - elapsed) / 1000)} s`;
+      draw();
+      frame = requestAnimationFrame(track);
+    }
     function lockChanged() {
       if (document.pointerLockElement === canvas) {
         x = 280; y = 150; hits = shots = 0;
+        began = performance.now();
+        if (tracking()) {
+          target = [x, y];
+          last = onTarget = 0;
+          track(began);
+          return;
+        }
         note.textContent = `Round ${rounds.length + 1}/3 · 0/8`;
         draw();
-        began = performance.now();
       } else if (began != null) ready();
     }
     document.addEventListener("pointerlockchange", lockChanged);
     dialog.onclose = () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("pointerlockchange", lockChanged);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       dialog.remove();
@@ -271,6 +334,7 @@
         return;
       }
       canvas.hidden = false;
+      mode.disabled = true;
       start.disabled = true;
       try { await canvas.requestPointerLock(); }
       catch { ready(); note.textContent = "Mouse capture unavailable. Click Start round to retry."; }
@@ -283,7 +347,7 @@
       draw();
     };
     canvas.onmousedown = event => {
-      if (event.button !== 0 || began == null) return;
+      if (tracking() || event.button !== 0 || began == null) return;
       shots++;
       const [tx, ty] = targets[hits];
       if (Math.hypot(tx - x, ty - y) > 15) return;
@@ -293,7 +357,10 @@
         draw();
         return;
       }
-      rounds.push({ value: values[rounds.length], ...comparisonScore(hits, shots, performance.now() - began) });
+      completeRound(comparisonScore(hits, shots, performance.now() - began));
+    };
+    function completeRound(result) {
+      rounds.push({ value: values[rounds.length], ...result });
       began = null;
       document.exitPointerLock();
       canvas.hidden = true;
@@ -371,5 +438,5 @@
     updateResults();
   }
 
-  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel, comparisonValues, comparisonScore };
+  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel, comparisonValues, comparisonScore, skillRank, trackingCredit };
 })();

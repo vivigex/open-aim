@@ -7,6 +7,24 @@ const context = { window: {} };
 vm.runInNewContext(src, context);
 const { comparisonValues, comparisonScore } = context.window.__aimTools;
 
+test("tracking credits a full second at 15 FPS and discards long stalls", () => {
+  const { trackingCredit } = context.window.__aimTools;
+  const frames = Array.from({ length: 15 }, () => trackingCredit(1000 / 15, 0, 0));
+  assert.equal(Math.round(frames.reduce((sum, n) => sum + n)), 1000);
+  assert.equal(trackingCredit(16, 16, 0), 0);
+  assert.equal(trackingCredit(16, 9, 12), 16);
+  assert.equal(trackingCredit(501, 0, 0), null);
+});
+
+test("local ranks distinguish tracking time from switching speed", () => {
+  const { skillRank } = context.window.__aimTools;
+  assert.equal(skillRank("tracking", 0), "Practice");
+  assert.equal(skillRank("tracking", 0.8), "Gold");
+  assert.equal(skillRank("switching", 0.002), "Silver");
+  assert.equal(skillRank("switching", 0.003), "Gold");
+  assert.equal(skillRank("tracking", 0.39), "Practice");
+});
+
 test("three distinct settings stay within trainer limits", () => {
   for (const base of [0.01, 0.011, 0.4, 20]) {
     const values = comparisonValues(base);

@@ -1343,6 +1343,9 @@ html[data-aim-local]:not(#es) body .al-trainer-shell:not(.al-session-active).es-
 .es-tool-x { flex: none; width: 32px; height: 32px; color: #9aa1ae; cursor: pointer; background: transparent; border: 1px solid #343b4a; font-size: 14px; }
 .es-tool-x:hover { color: #fff; border-color: #ff4655; }
 .es-compare { background: #192333; color: white; border: 1px solid #485568; width: min(560px, 80vw); padding: 20px; }
+.es-compare small { display: block; margin-top: 10px; color: #b7c8db; line-height: 1.5; }
+.es-compare select { color: white; background: #101925; padding: 6px; border: 1px solid #687f98; }
+.es-compare .es-results button { height: auto; min-height: 38px; white-space: normal; }
 .es-compare::backdrop { background: #070d18dc; }
 .es-compare canvas { width: 100%; margin-bottom: 12px; }
 .es-compare button { margin: 4px; }

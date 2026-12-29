@@ -59,7 +59,7 @@
     const mid = el("div", "es-pl-rkv");
     if (r.id !== "off") { const i = el("img"); i.src = `/studio/icons/ranks/${r.id}.png`; i.alt = ""; i.draggable = false; mid.append(i); }
     const tx = el("span"); tx.append(el("b", "", r.id === "off" ? "Off" : r.name), el("small", "", "Enemy rank")); mid.append(tx);
-    box.title = r.reaction ? `Reacts ${((r.reaction[0] + r.reaction[1]) / 2).toFixed(2)} s · ${r.heads ? "goes for your head" : "aims at your body"}` : "Bots don't shoot back";
+    box.title = RK().describe(r);
     box.append(less, mid, more);
     return box;
   }
