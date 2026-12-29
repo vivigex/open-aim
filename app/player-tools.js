@@ -10,6 +10,7 @@
   let currentPanel = null;
 
   function closePanel() {
+    currentPanel?.querySelector("dialog[open]")?.close();
     currentPanel?.remove();
     currentPanel = null;
   }
@@ -27,7 +28,7 @@
     // Keys typed here belong to the panel, not the game's shortcuts.
     for (const type of ["keydown", "keyup", "keypress"]) {
       shade.addEventListener(type, (event) => {
-        if (type === "keydown" && event.key === "Escape") closePanel();
+        if (type === "keydown" && event.key === "Escape" && !shade.querySelector("dialog[open]")) closePanel();
         event.stopPropagation();
       });
     }
@@ -168,6 +169,141 @@
 
   const formatNumber = (value, digits = 3) => (Number.isFinite(value) ? String(+value.toFixed(digits)) : "–");
 
+  function comparisonValues(base) {
+    if (!Number.isFinite(base) || base < 0.01 || base > 20) return [];
+    const step = Math.round(base * 150);
+    const start = Math.max(10, Math.min(20000 - step * 2, Math.round(base * 1000) - step));
+    const values = [0, 1, 2].map(i => (start + step * i) / 1000);
+    if (!values.includes(base)) values[base < 1 ? 0 : 2] = base;
+    for (let i = 2; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [values[i], values[j]] = [values[j], values[i]];
+    }
+    return values;
+  }
+
+  function comparisonScore(hits, shots, elapsed) {
+    const ms = elapsed / hits;
+    return { ms: Math.round(ms), accuracy: Math.round(100 * hits / shots), score: hits / shots / Math.max(ms, 1) };
+  }
+
+  function compareSensitivity(body, field, updateResults) {
+    const base = Number(field.value);
+    const values = comparisonValues(base);
+    if (!field.reportValidity() || !values.length) {
+      field.focus();
+      return;
+    }
+    const dialog = document.createElement("dialog");
+    dialog.className = "es-compare";
+    dialog.innerHTML = `<h3>Sensitivity comparison</h3>
+      <p role="status"></p><canvas width="560" height="300" aria-label="Mouse aiming exercise"></canvas>
+      <div class="es-results"></div>
+      <button type="button" class="es-tool-primary">Start round</button>
+      <button type="button">Cancel</button>`;
+    body.append(dialog);
+    const [start, cancel] = dialog.querySelectorAll("button");
+    const canvas = dialog.querySelector("canvas");
+    const ctx = canvas.getContext("2d");
+    const note = dialog.querySelector("p");
+    const results = dialog.querySelector(".es-results");
+    const targets = [[130,90],[415,180],[240,240],[355,55],[85,190],[445,95],[180,155],[375,220]];
+    let rounds = [];
+    let x, y, hits, shots, began;
+    function ready() {
+      began = null;
+      canvas.hidden = true;
+      start.disabled = false;
+      note.textContent = `Round ${rounds.length + 1}/3 · Click 8 targets. Esc releases the mouse. Relative mouse preview only, not a game calibration.`;
+      start.focus();
+    }
+    function draw() {
+      ctx.fillStyle = "#101925";
+      ctx.fillRect(0, 0, 560, 300);
+      ctx.fillStyle = "#ff5260";
+      ctx.beginPath();
+      ctx.arc(...targets[hits], 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "white";
+      ctx.fillRect(x - 9, y - 1, 18, 2);
+      ctx.fillRect(x - 1, y - 9, 2, 18);
+    }
+    function finish() {
+      const best = rounds.reduce((a,b) => a.score >= b.score ? a : b);
+      note.textContent = "Best accuracy per second highlighted. Choose a value to preview, then use the trainer button to save.";
+      for (const row of rounds) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${row.value} · ${row.accuracy}% · ${row.ms} ms/target${row === best ? " · Best" : ""}`;
+        button.onclick = () => {
+          field.value = row.value;
+          updateResults();
+          dialog.close();
+          field.focus();
+        };
+        results.append(button);
+      }
+      start.textContent = "Repeat test";
+      start.disabled = false;
+      results.firstChild.focus();
+    }
+    function lockChanged() {
+      if (document.pointerLockElement === canvas) {
+        x = 280; y = 150; hits = shots = 0;
+        note.textContent = `Round ${rounds.length + 1}/3 · 0/8`;
+        draw();
+        began = performance.now();
+      } else if (began != null) ready();
+    }
+    document.addEventListener("pointerlockchange", lockChanged);
+    dialog.onclose = () => {
+      document.removeEventListener("pointerlockchange", lockChanged);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      dialog.remove();
+    };
+    cancel.onclick = () => dialog.close();
+    start.onclick = async () => {
+      if (rounds.length === 3) {
+        rounds = [];
+        results.replaceChildren();
+        start.textContent = "Start round";
+        ready();
+        return;
+      }
+      canvas.hidden = false;
+      start.disabled = true;
+      try { await canvas.requestPointerLock(); }
+      catch { ready(); note.textContent = "Mouse capture unavailable. Click Start round to retry."; }
+    };
+    canvas.onmousemove = event => {
+      if (began == null) return;
+      const gain = values[rounds.length] / base;
+      x = Math.max(0, Math.min(560, x + event.movementX * gain));
+      y = Math.max(0, Math.min(300, y + event.movementY * gain));
+      draw();
+    };
+    canvas.onmousedown = event => {
+      if (event.button !== 0 || began == null) return;
+      shots++;
+      const [tx, ty] = targets[hits];
+      if (Math.hypot(tx - x, ty - y) > 15) return;
+      hits++;
+      if (hits < targets.length) {
+        note.textContent = `Round ${rounds.length + 1}/3 · ${hits}/8`;
+        draw();
+        return;
+      }
+      rounds.push({ value: values[rounds.length], ...comparisonScore(hits, shots, performance.now() - began) });
+      began = null;
+      document.exitPointerLock();
+      canvas.hidden = true;
+      if (rounds.length === 3) finish();
+      else ready();
+    };
+    dialog.showModal();
+    ready();
+  }
+
   function openSens() {
     const body = showPanel("Sensitivity tools", "Work out eDPI and cm/360, and convert your sensitivity from or to other games (same mouse DPI).");
     let dpi = 800;
@@ -181,6 +317,7 @@
         <div><span>cm / 360°</span><b data-o="cm">–</b></div>
         <div><span>inches / 360°</span><b data-o="in">–</b></div>
       </div>
+      <button type="button" class="es-tool-primary es-compare-open">Compare sensitivities</button>
       <h3>Convert from another game</h3>
       <div class="es-sens-grid">
         <label>Game<select data-f="game">${GAMES.filter((game) => game.id !== "valorant").map((game) => `<option value="${game.id}">${game.name}</option>`).join("")}</select></label>
@@ -212,6 +349,7 @@
         .join("");
     }
 
+    body.querySelector(".es-compare-open").onclick = () => compareSensitivity(body, field("val"), updateResults);
     body.addEventListener("input", updateResults);
     body.addEventListener("change", updateResults);
     body.addEventListener("click", (event) => {
@@ -233,5 +371,5 @@
     updateResults();
   }
 
-  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel };
+  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel, comparisonValues, comparisonScore };
 })();
