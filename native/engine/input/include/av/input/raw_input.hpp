@@ -85,6 +85,7 @@ public:
     // drained mouse counts are spread over the frame span with a short delay.
     void set_smooth_aim(bool enabled) noexcept { retimer_.set_enabled(enabled); }
     [[nodiscard]] bool smooth_aim() const noexcept { return retimer_.enabled(); }
+    void flush_on_fire(unsigned key);
 
 private:
     static LRESULT CALLBACK window_message(HWND window, UINT message, WPARAM state,

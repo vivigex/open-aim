@@ -3254,6 +3254,14 @@ nlohmann::json run(const Options& options, const Settings& settings,
         input.set_smooth_aim(player_settings().smooth_aim);
         input.set_buffered(player_settings().raw_input_buffer);
         const auto& raw = input.drain(options.capture && !buy_open && !(drill && drill->playback()));
+        if (input.smooth_aim() && (raw.wheel_up || raw.wheel_down || !raw.edges.empty())) {
+            const auto& binds = player_settings().binds;
+            if (const auto fire = binds.find("fire"); fire != binds.end() && fire->is_array()) {
+                for (const auto& key : *fire)
+                    if (key.is_number_integer() && key > 0 && key <= 256)
+                        input.flush_on_fire(key.get<unsigned>());
+            }
+        }
         av::InputSample switch_sample;
         if (options.switch_test && drill && switch_stage < switch_stages.size()) {
             const auto& stage = switch_stages[switch_stage];
