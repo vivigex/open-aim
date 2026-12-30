@@ -1350,6 +1350,10 @@ html[data-aim-local]:not(#es) body .al-trainer-shell:not(.al-session-active).es-
 .es-compare canvas { width: 100%; margin-bottom: 12px; }
 .es-compare button { margin: 4px; }
 .es-compare button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.es-tool .es-duel-open { margin-top: 6px; }
+.es-tool .es-duel-open:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.es-duel-score { padding: 12px; margin-bottom: 8px; background: #101925; border-left: 3px solid #ff5260; font-weight: 700; font-variant-numeric: tabular-nums; }
+.es-duel-score + .es-duel-score { border-color: #69cbff; }
 .es-results { display: grid; margin-bottom: 12px; }
 .es-tool-body { padding: 6px 20px 20px; }
 .es-tool-body h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 700; font-stretch: 75%; text-transform: uppercase; letter-spacing: 0.1em; color: #ff6b77; }

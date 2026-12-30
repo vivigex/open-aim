@@ -25,6 +25,8 @@ struct InputSample {
     // Mouse wheel notches this sample, positive for wheel up. Last, so {dx, dy, edges}
     // initializers stay valid.
     int wheel{};
+    // Keep both directions even when opposite notches cancel in one frame.
+    bool wheel_up{}, wheel_down{};
 };
 
 namespace detail {

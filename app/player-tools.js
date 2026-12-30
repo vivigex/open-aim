@@ -197,16 +197,23 @@
     return ["Practice", "Bronze", "Silver", "Gold"][thresholds[mode].filter(t => score >= t).length];
   }
 
-  function compareSensitivity(body, field, updateResults) {
+  function duelResult(mode, rounds) {
+    const tracking = mode === "tracking";
+    const scores = rounds.map(({ score }) => tracking ? (score * 100).toFixed(1) + "%" : (score * 1000).toFixed(2));
+    const [a, b] = scores.map(parseFloat);
+    return { scores, outcome: a === b ? "Draw" : a > b ? "Player 1 wins" : "Player 2 wins" };
+  }
+
+  function compareSensitivity(body, field, updateResults, duel = false) {
     const base = Number(field.value);
-    const values = comparisonValues(base);
-    if (!field.reportValidity() || !values.length) {
+    const values = duel ? [base, base] : comparisonValues(base);
+    if (!field.reportValidity() || !values.length || !base) {
       field.focus();
       return;
     }
     const dialog = document.createElement("dialog");
     dialog.className = "es-compare";
-    dialog.innerHTML = `<h3>Sensitivity comparison</h3>
+    dialog.innerHTML = `<h3>${duel ? "Local duel · Two players" : "Sensitivity comparison"}</h3>
       <label>Discipline <select><option value="switching">Target switching</option><option value="tracking">Tracking</option></select></label>
       <small></small>
       <p role="status"></p><canvas width="560" height="300" aria-label="Mouse aiming exercise"></canvas>
@@ -221,6 +228,7 @@
     const results = dialog.querySelector(".es-results");
     const targets = [[130,90],[415,180],[240,240],[355,55],[85,190],[445,95],[180,155],[375,220]];
     let rounds = [];
+    const turn = () => duel ? `Player ${rounds.length + 1}` : `Round ${rounds.length + 1}/3`;
     let x, y, hits, shots, began;
     const mode = dialog.querySelector("select");
     const tracking = () => mode.value === "tracking";
@@ -245,12 +253,18 @@
     function ready() {
       cancelAnimationFrame(frame);
       mode.disabled = rounds.length > 0;
-      showRecord();
+      if (duel) {
+        const metric = tracking() ? "Time on target" : "Targets/s × accuracy";
+        dialog.querySelector("small").textContent =
+          `Take turns on this PC. No network or saved scores. Same mouse and DPI for both players. ${metric} · Higher wins.`;
+        start.textContent = `Start · ${turn()}`;
+      } else showRecord();
       began = null;
       canvas.hidden = true;
       start.disabled = false;
       const task = tracking() ? "Follow the target for 10 seconds without clicking" : "Click 8 targets";
-      note.textContent = `Round ${rounds.length + 1}/3 · ${task}. Esc releases the mouse. Relative mouse preview only, not a game calibration.`;
+      note.textContent = `${turn()} · ${task}. Esc releases the mouse.` +
+        (duel ? "" : " Relative mouse preview only, not a game calibration.");
       start.focus();
     }
     function draw() {
@@ -265,6 +279,20 @@
       ctx.fillRect(x - 1, y - 9, 2, 18);
     }
     function finish() {
+      if (duel) {
+        const { scores, outcome } = duelResult(mode.value, rounds);
+        note.textContent = outcome;
+        scores.forEach((score, i) => {
+          const entry = document.createElement("div");
+          entry.textContent = `Player ${i + 1} · ${score}`;
+          entry.className = "es-duel-score";
+          results.append(entry);
+        });
+        start.textContent = "Rematch";
+        start.disabled = false;
+        start.focus();
+        return;
+      }
       const best = rounds.reduce((a,b) => a.score >= b.score ? a : b);
       showRecord(best.score);
       note.textContent = "Choose a result to preview it. Use the trainer button to save your sensitivity.";
@@ -299,7 +327,7 @@
       last = elapsed;
       if (elapsed >= 10000) return completeRound({ score: onTarget / 10000 });
       target = [280 + 195 * Math.sin(elapsed / 780), 150 + 90 * Math.sin(elapsed / 490)];
-      note.textContent = `Round ${rounds.length + 1}/3 · ${Math.ceil((10000 - elapsed) / 1000)} s`;
+      note.textContent = `${turn()} · ${Math.ceil((10000 - elapsed) / 1000)} s`;
       draw();
       frame = requestAnimationFrame(track);
     }
@@ -313,7 +341,7 @@
           track(began);
           return;
         }
-        note.textContent = `Round ${rounds.length + 1}/3 · 0/8`;
+        note.textContent = `${turn()} · 0/8`;
         draw();
       } else if (began != null) ready();
     }
@@ -326,7 +354,7 @@
     };
     cancel.onclick = () => dialog.close();
     start.onclick = async () => {
-      if (rounds.length === 3) {
+      if (rounds.length === values.length) {
         rounds = [];
         results.replaceChildren();
         start.textContent = "Start round";
@@ -353,7 +381,7 @@
       if (Math.hypot(tx - x, ty - y) > 15) return;
       hits++;
       if (hits < targets.length) {
-        note.textContent = `Round ${rounds.length + 1}/3 · ${hits}/8`;
+        note.textContent = `${turn()} · ${hits}/8`;
         draw();
         return;
       }
@@ -364,7 +392,7 @@
       began = null;
       document.exitPointerLock();
       canvas.hidden = true;
-      if (rounds.length === 3) finish();
+      if (rounds.length === values.length) finish();
       else ready();
     };
     dialog.showModal();
@@ -385,6 +413,7 @@
         <div><span>inches / 360°</span><b data-o="in">–</b></div>
       </div>
       <button type="button" class="es-tool-primary es-compare-open">Compare sensitivities</button>
+      <button type="button" class="es-duel-open">Local duel · 2 players</button>
       <h3>Convert from another game</h3>
       <div class="es-sens-grid">
         <label>Game<select data-f="game">${GAMES.filter((game) => game.id !== "valorant").map((game) => `<option value="${game.id}">${game.name}</option>`).join("")}</select></label>
@@ -417,6 +446,7 @@
     }
 
     body.querySelector(".es-compare-open").onclick = () => compareSensitivity(body, field("val"), updateResults);
+    body.querySelector(".es-duel-open").onclick = () => compareSensitivity(body, field("val"), updateResults, true);
     body.addEventListener("input", updateResults);
     body.addEventListener("change", updateResults);
     body.addEventListener("click", (event) => {
@@ -438,5 +468,5 @@
     updateResults();
   }
 
-  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel, comparisonValues, comparisonScore, skillRank, trackingCredit };
+  window.__aimTools = { open: showPanel, openBackups, openSens, close: closePanel, comparisonValues, comparisonScore, skillRank, trackingCredit, duelResult };
 })();

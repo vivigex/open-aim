@@ -34,7 +34,16 @@
     for (const r of allRuns()) if (codes.includes(r.shareCode)) { const v = valueOf(r, timed); if (v != null && (best == null || (timed ? v < best : v > best))) best = v; }
     return best;
   }
-  const minutes = (p) => Math.max(1, Math.round(p.items.reduce((a, it) => a + it.rounds * 75, 0) / 60)); // rough: 75 s a round
+  function minutes(p) {
+    const seconds = p.items.reduce((sum, item) => {
+      const info = lenInfo.get(item.code);
+      const override = Number.isFinite(item.secs) && item.secs > 0 &&
+        (!info?.lengths || info.lengths.includes(item.secs));
+      const duration = override ? item.secs : info?.lobby || info?.def || 75;
+      return sum + item.rounds * duration;
+    }, 0);
+    return Math.max(1, Math.round(seconds / 60));
+  }
 
   const mine = () => get(LISTS, []);
   const saveMine = (v) => put(LISTS, v);

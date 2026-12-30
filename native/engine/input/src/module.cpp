@@ -262,6 +262,7 @@ void RawInput::begin_sample()
     sample_.dx = 0;
     sample_.dy = 0;
     sample_.wheel = 0;
+    sample_.wheel_up = sample_.wheel_down = false;
     sample_.edges.clear();
 }
 
@@ -331,6 +332,8 @@ void RawInput::consume(std::span<const std::byte> bytes, unsigned count, std::in
                 if ((delta > 0) != (wheel_rest_ > 0)) wheel_rest_ = 0;
                 wheel_rest_ += delta;
                 sample_.wheel += wheel_rest_ / WHEEL_DELTA;
+                sample_.wheel_up |= wheel_rest_ >= WHEEL_DELTA;
+                sample_.wheel_down |= wheel_rest_ <= -WHEEL_DELTA;
                 wheel_rest_ %= WHEEL_DELTA;
             }
         }
